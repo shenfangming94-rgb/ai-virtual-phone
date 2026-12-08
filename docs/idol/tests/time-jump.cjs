@@ -55,12 +55,14 @@ reset();career.nodes=[node(-3*HOUR)];reminder.reminderTick(()=>{});assert.equal(
 reset();career.nodes=[node(HOUR)];assert(reminder.sceneTimeBoundaryHint().includes('30分钟'));assert.equal(calls,0);
 reset();career.nodes=[node(HOUR)];const realStop=now+30*MIN;assert(reminder.switchWorldClockMode(true).includes('月考'));assert.equal(now,realStop);assert.equal(clock.real,false);assert.equal(modeChanges.length,0,'现实时间开关不能绕过');
 reset();assert.equal(reminder.switchWorldClockMode(true),'');assert.equal(clock.real,true);
-reset();const yearly=load('./idol-yearly',true);let stops=yearly.yearlyStops();assert(stops.some(s=>s.title==='你的生日'&&s.at===now),'当天已经过八点但未执行的生日仍截停');kv.set('idol_yearly_v1',JSON.stringify({done:['bday-2026']}));stops=yearly.yearlyStops();assert(!stops.some(s=>s.title==='你的生日'&&s.at===now),'已处理的生日不重复截停');
-// 新档（有名册）：生日由剧情池「我的生日」排日程，旧 done 名单永远不会写——剧情池排过了就放行，不然会永远卡在生日当天。
-reset();kv.set('idol_roster_v1','{}');kv.set('idol_plots_v1',JSON.stringify({my_birthday:{key:'my_birthday',state:'done',firedCount:1,extra:{lastYear:2026}}}));stops=yearly.yearlyStops();assert(!stops.some(s=>s.title==='你的生日'&&s.at===now),'新档剧情池已排生日就不再截停');
-kv.set('idol_plots_v1',JSON.stringify({my_birthday:{key:'my_birthday',state:'watching',firedCount:1,extra:{lastYear:2025}}}));stops=yearly.yearlyStops();assert(stops.some(s=>s.title==='你的生日'&&s.at===now),'新档剧情池还没排今年生日时仍截停');
-kv.set('idol_plots_v1',JSON.stringify({}));stops=yearly.yearlyStops();assert(stops.some(s=>s.title==='你的生日'&&s.at===now),'新档剧情池记录缺失时仍截停，等剧情池排完放行');
-const cardMock=mocks['./trainee-card'].loadTraineeCard;mocks['./trainee-card'].loadTraineeCard=()=>({name:'测试用户',birthday:'2000-10'});stops=yearly.yearlyStops();assert(!stops.some(s=>s.title==='你的生日'&&s.at===now),'生日字段残缺不无限拦截');mocks['./trainee-card'].loadTraineeCard=cardMock;
+reset();const yearly=load('./idol-yearly',true);let stops=yearly.yearlyStops();assert(!stops.some(s=>s.title==='你的生日'),'生日不单独拦跳时间（她定的）：没标记也不截停');
+// 新档/旧档、剧情池记录什么状态都不影响：生日这天自由跳时间
+kv.set('idol_roster_v1','{}');kv.set('idol_plots_v1',JSON.stringify({my_birthday:{key:'my_birthday',state:'done',firedCount:1,extra:{lastYear:2026}}}));stops=yearly.yearlyStops();assert(!stops.some(s=>s.title==='你的生日'),'新档剧情池排过生日不截停');
+kv.set('idol_plots_v1',JSON.stringify({}));stops=yearly.yearlyStops();assert(!stops.some(s=>s.title==='你的生日'),'新档剧情池没排生日也不截停');
+// 生日场景节点不拦跳时间：新排的（birthday_plot）和旧档已排的（plot）都放行，过了没演悄悄算完
+reset();career.nodes=[{id:'bday',kind:'event',title:'我的生日',occasion:'birthday_plot',place:'宿舍',dueAt:now+3*HOUR,status:'pending',premise:'生日场景'}];const bdBefore=now;assert.equal(reminder.jumpWorld(now+DAY),'');assert.equal(now,bdBefore+DAY,'生日场景节点不拦跳时间');
+reset();career.nodes=[{id:'bday',kind:'event',title:'我的生日',occasion:'plot',place:'宿舍',dueAt:now+3*HOUR,status:'pending',premise:'生日场景'}];const bdBefore2=now;assert.equal(reminder.jumpWorld(now+DAY),'');assert.equal(now,bdBefore2+DAY,'旧档已排的我的生日节点同样放行');
+reset();career.nodes=[{id:'bday',kind:'event',title:'我的生日',occasion:'plot',place:'宿舍',dueAt:now-3*HOUR,status:'pending',premise:'生日场景'}];reminder.reminderTick(()=>{});assert.equal(career.nodes[0].status,'done','过了没演悄悄算完，不算缺席');
 reset();career.nodes=[node(HOUR)];assert(load('./idol-scenes').runTimeCommand('$过一周').includes('月考'));assert.equal(new Date(now).getMinutes(),30,'文字指令沿用截停');
 reset();career.nodes=[node(-HOUR)];const prompt=reminder.sceneTimeBoundaryHint();assert(prompt.includes('0分钟'),'生成前限制正文与时间标记，不写到已到期日程之后');
 // 所有用户入口使用统一入口；仅开局起点和底层时钟保留直接校时接口。

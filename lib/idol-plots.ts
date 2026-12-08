@@ -126,12 +126,12 @@ function plotFreeDay(at: number): number {
   return at;
 }
 
-/** 排一个 date 类剧情的日程节点（走现有通知/日历/三结局） */
-function schedulePlotNode(title: string, place: string, premise: string, at: number): CareerNode {
+/** 排一个 date 类剧情的日程节点（走现有通知/日历/三结局）。occasion 默认 plot；birthday_plot 不拦跳时间（她定的） */
+function schedulePlotNode(title: string, place: string, premise: string, at: number, occasion = "plot"): CareerNode {
   const career = loadCareer();
   const node: CareerNode = {
     id: uid("plot"), kind: "event", title, place, premise, dueAt: plotFreeDay(at), status: "pending",
-    companyId: career.companyId, occasion: "plot",
+    companyId: career.companyId, occasion,
   };
   saveCareer({ ...career, nodes: [...career.nodes, node].sort((a, b) => a.dueAt - b.dueAt) });
   addToCalendar(node);
@@ -189,7 +189,13 @@ export function plotTick(): string[] {
     if (d.max == null) {
       // 每年类（生日/樱花/初雪）：去年触发过的，条件重新成立前先回 watching
       if (rec.state === "done") {
-        try { if (!d.check(c, rec)) all[d.key] = { ...load()[d.key] ?? rec, state: "watching" }; } catch { /* 一条出错不挡别的 */ }
+        try {
+          // 条件又成立 = 新一年又到了（各自的 check 都带今年守卫）——直接回 ready 重新就绪；
+          // 停在 done 上会让新一年的剧情永远不触发。
+          const again = d.check(c, rec);
+          all[d.key] = { ...load()[d.key] ?? rec, state: again ? "ready" : "watching" };
+          if (again) became.push(d.key);
+        } catch { /* 一条出错不挡别的 */ }
         continue;
       }
       if (rec.state === "watching") {
@@ -830,11 +836,16 @@ export const PLOTS: PlotDef[] = [
           : `不强制安排生日聚会；认识她的同期（尤其是熟人和朋友）可能通过 KKT 送来生日祝福，谁来、说什么，按真实关系和人设决定。`;
       const at = new Date(c.now); at.setHours(18, 0, 0, 0);
       if (at.getTime() < c.now) at.setTime(c.now + 2 * 60e3 * 60);
-      const node = schedulePlotNode("我的生日", "宿舍", `${her}的生日。${branch}`, at.getTime());
+      // 先记今年已排：任何一步失败都不能把时钟永远卡在生日当天
       const all = load();
       all["my_birthday"] = { ...(all["my_birthday"] ?? rec), extra: { ...(rec.extra ?? {}), lastYear: new Date(c.now).getFullYear() } };
       save(all);
-      return { premise: node.premise, node };
+      const premise = `${her}的生日。${branch}`;
+      try {
+        // birthday_plot：只作为可演的生日场景排出来，不拦跳时间（她定的）
+        const node = schedulePlotNode("我的生日", "宿舍", premise, at.getTime(), "birthday_plot");
+        return { premise: node.premise, node };
+      } catch { /* 排不进去也算过完，别拦时钟 */ return { premise, done: true }; }
     },
   },
   {

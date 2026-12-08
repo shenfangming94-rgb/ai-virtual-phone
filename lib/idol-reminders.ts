@@ -385,6 +385,11 @@ export function reminderTick(notify: (msg: string) => void): void {
   const activeId = activeTimeNodeId();
   const nodes = career.nodes.map(n => {
     if (n.id === activeId || hasOpenSceneFor(n.id)) return n; // 正在演该日程（界面开着、或戏还没结束只是中途退出），不把自然耗时误判为缺席。
+    // 生日场景：不拦跳时间，过了没演也悄悄算过完，不算缺席、不惊动老师（她定的；旧档已排的「我的生日」节点同样处理）
+    if ((n.occasion === "birthday_plot" || (n.occasion === "plot" && n.title === "我的生日")) && n.status === "pending" && now > n.dueAt + ABSENT_AFTER) {
+      changed = true;
+      return { ...n, status: "done" as const, result: "生日这天没特别庆祝", doneAt: now };
+    }
     if ((n.status === "pending" && now > n.dueAt + ABSENT_AFTER && n.kind !== "custom" && n.kind !== "practice") || n.status === "passed") {
       changed = true;
       if (n.status === "pending") absent.push(n);

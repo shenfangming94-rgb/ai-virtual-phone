@@ -16,6 +16,8 @@ export function findTimeJumpStop(now: number, target: number, nodes: CareerNode[
   const add = (at: number, title: string) => { if (Number.isFinite(at)) stops.push({ at: Math.max(now, at), title }); };
   for (const n of nodes) {
     if (n.id === options.activeNodeId) continue; // 正在演的这件事允许自然耗时，仍检查其他日程。
+    // 生日场景只作为可演内容，不拦跳时间（她定的）；旧档已排的「我的生日」节点同样放行
+    if (n.occasion === "birthday_plot" || (n.occasion === "plot" && n.title === "我的生日")) continue;
     // 试镜演完了在等公司回信：跳到回信到的那一刻就停，让她正好看到那封信。
     if (n.kind === "audition" && n.status === "done" && n.resultAt && !n.resultSent && n.resultAt > now) add(n.resultAt, "公司回信");
     if (n.status === "pending") {

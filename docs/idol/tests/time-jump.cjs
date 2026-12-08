@@ -14,6 +14,7 @@ const mocks = {
   './idol-events': { plannedStops: () => planned, fameNow: () => 0 },
   './idol-yearly': { yearlyStops: () => annual },
   './idol-destiny': { destinyStops: () => destiny },
+  './idol-meeting-invites': { ensureMeetingCard: () => {}, freeInviteTime: () => Date.now(), INVITE_NOTICE: 'invite-notice', inviteNotice: () => {}, repairMeetingCards: () => {}, restoreMeetingCard: () => {}, syncMeetingCards: () => {} },
   './api-helpers': { simpleLLMCall: () => { calls++; throw Error('快进不应调用模型'); } },
   './trainee-card': { loadTraineeCard: () => ({name:'测试用户', birthday:'2000-10-29'}), describeTrainee: () => '' },
   './idol-ledger': { recordAbsent: () => {} },
@@ -26,7 +27,7 @@ function load(name, real = false) {
   if (!['./idol-reminders','./idol-time-jump','./idol-yearly','./idol-scenes'].includes(name)) return {};
   const module = {exports:{}};modules[name]=module;
   const code = ts.transpileModule(fs.readFileSync(path.join(root,name.slice(2)+'.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
-  vm.runInNewContext(code,{module,exports:module.exports,require:load,console,Date:FakeDate,window:{dispatchEvent:()=>{}},Event:class{},CustomEvent:class{},document:{querySelector:()=>activeId?{getAttribute:()=>activeId}:null}},{filename:name});
+  vm.runInNewContext(code,{module,exports:module.exports,require:load,console,Date:FakeDate,performance,window:{dispatchEvent:()=>{}},Event:class{},CustomEvent:class{},document:{querySelector:()=>activeId?{getAttribute:()=>activeId}:null}},{filename:name});
   return module.exports;
 }
 function reset() { now=new Date(2026,9,29,9).getTime();career={stage:'trainee',nodes:[],offers:[],facts:[]};planned=[];annual=[];destiny=[];jumps=[];modeChanges=[];calls=0;kv=new Map();clock={real:false};activeId=undefined; }
@@ -55,10 +56,15 @@ reset();career.nodes=[node(HOUR)];assert(reminder.sceneTimeBoundaryHint().includ
 reset();career.nodes=[node(HOUR)];const realStop=now+30*MIN;assert(reminder.switchWorldClockMode(true).includes('月考'));assert.equal(now,realStop);assert.equal(clock.real,false);assert.equal(modeChanges.length,0,'现实时间开关不能绕过');
 reset();assert.equal(reminder.switchWorldClockMode(true),'');assert.equal(clock.real,true);
 reset();const yearly=load('./idol-yearly',true);let stops=yearly.yearlyStops();assert(stops.some(s=>s.title==='你的生日'&&s.at===now),'当天已经过八点但未执行的生日仍截停');kv.set('idol_yearly_v1',JSON.stringify({done:['bday-2026']}));stops=yearly.yearlyStops();assert(!stops.some(s=>s.title==='你的生日'&&s.at===now),'已处理的生日不重复截停');
+// 新档（有名册）：生日由剧情池「我的生日」排日程，旧 done 名单永远不会写——剧情池排过了就放行，不然会永远卡在生日当天。
+reset();kv.set('idol_roster_v1','{}');kv.set('idol_plots_v1',JSON.stringify({my_birthday:{key:'my_birthday',state:'done',firedCount:1,extra:{lastYear:2026}}}));stops=yearly.yearlyStops();assert(!stops.some(s=>s.title==='你的生日'&&s.at===now),'新档剧情池已排生日就不再截停');
+kv.set('idol_plots_v1',JSON.stringify({my_birthday:{key:'my_birthday',state:'watching',firedCount:1,extra:{lastYear:2025}}}));stops=yearly.yearlyStops();assert(stops.some(s=>s.title==='你的生日'&&s.at===now),'新档剧情池还没排今年生日时仍截停');
+kv.set('idol_plots_v1',JSON.stringify({}));stops=yearly.yearlyStops();assert(stops.some(s=>s.title==='你的生日'&&s.at===now),'新档剧情池记录缺失时仍截停，等剧情池排完放行');
+const cardMock=mocks['./trainee-card'].loadTraineeCard;mocks['./trainee-card'].loadTraineeCard=()=>({name:'测试用户',birthday:'2000-10'});stops=yearly.yearlyStops();assert(!stops.some(s=>s.title==='你的生日'&&s.at===now),'生日字段残缺不无限拦截');mocks['./trainee-card'].loadTraineeCard=cardMock;
 reset();career.nodes=[node(HOUR)];assert(load('./idol-scenes').runTimeCommand('$过一周').includes('月考'));assert.equal(new Date(now).getMinutes(),30,'文字指令沿用截停');
 reset();career.nodes=[node(-HOUR)];const prompt=reminder.sceneTimeBoundaryHint();assert(prompt.includes('0分钟'),'生成前限制正文与时间标记，不写到已到期日程之后');
 // 所有用户入口使用统一入口；仅开局起点和底层时钟保留直接校时接口。
 for (const file of ['components/clock-app.tsx','components/settings/world-time-settings.tsx','components/scene/scene-app.tsx','components/vn/vn-player.tsx','components/story/story-app-base.tsx','lib/idol-world.ts','lib/idol-scenes.ts']) {
  const source=fs.readFileSync(path.resolve(root,'..',file),'utf8');assert(!/\b(?:shiftWorldTime|setWorldTime|setWorldClockReal)\s*\(/.test(source),file+'存在绕过入口');
 }
-assert.equal(calls,0);console.log(JSON.stringify({ok:true,realApiCalls:0,nearDueProtected:true,replyDeadlineProtected:true,noMinuteLoop:true,allJumpEntrancesUnified:true,activeSceneProtected:true,realClockSwitchProtected:true,unprocessedAnnualEventProtected:true},null,2));
+assert.equal(calls,0);console.log(JSON.stringify({ok:true,realApiCalls:0,nearDueProtected:true,replyDeadlineProtected:true,noMinuteLoop:true,allJumpEntrancesUnified:true,activeSceneProtected:true,realClockSwitchProtected:true,unprocessedAnnualEventProtected:true,newSaveBirthdayUnlocked:true},null,2));

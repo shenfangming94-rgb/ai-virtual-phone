@@ -70,25 +70,45 @@ function schedule(plan: BirthdayPlan): void {
 }
 let planning=false;
 export function birthdayTick(year:number, now:number, done:()=>void):void {
-  const stored=load()[String(year)];if(stored){schedule(stored);done();return;}
-  if(planning)return;
-  planning=true;
-  const snapshot=kvGet("idol_trainee_card_v1"), saveId=typeof window!=="undefined"?window.localStorage.getItem("idol_current_save_id"):null, candidates=birthdayCandidates();
-  const card=loadTraineeCard();
-  void (async()=>{
-    let raw:unknown={friends:candidates.friends.slice(0,6)};
-    const slot=resolveBinding(loadBindingConfig(),undefined,"chat"),config=loadApiConfigs().find(c=>c.id===slot.apiConfigId)||loadApiConfigs()[0];
-    if(config&&candidates.friends.length+candidates.family.length) {
-      const descriptions=[...candidates.family,...candidates.friends].map(id=>{
-        const char=loadCharacters().find(c=>c.id===id),session=loadChatSessions().find(s=>!s.isGroup&&s.contactId===id);
-        return `编号${id} ${char?.name}\n${composePersona(getProfile(id))}\n最近聊天：${session?loadChatMessages(session.id).filter(m=>m.role==="user"||m.role==="assistant").slice(-4).map(m=>m.content.slice(0,200)).join("；"):"暂无"}`;
-      }).join("\n\n");
+  try {
+    const stored=load()[String(year)];
+    if(stored){try{schedule(stored);}catch{/* 数据坏了不能卡时钟 */}done();return;}
+    if(planning)return;
+    planning=true;
+    const snapshot=kvGet("idol_trainee_card_v1"), saveId=typeof window!=="undefined"?window.localStorage.getItem("idol_current_save_id"):null, candidates=birthdayCandidates();
+    const card=loadTraineeCard();
+    void (async()=>{
       try {
-        const response=await simpleLLMCall(config,[{role:"system",content:'规划她的生日，只输出JSON：{"friends":["角色编号"],"celebrations":[{"hostIds":["1至2个发起人编号"],"participantIds":["参与者编号"],"title":"庆祝标题","at":"YYYY-MM-DD HH:mm","place":"具体地点","premise":"结合人设和当前剧情的庆祝安排"}]}。不生成任何人的祝福台词，不把私人聊天或未公开秘密写成其他人已经知道的事实，不替她决定参加或反应。家人独立祝福不占朋友名额；朋友有足够人时至少3位、通常5至6位，按实际关系与近期互动选，不能造人。庆祝最多两场、合计最多两位发起人，也可以两人共同张罗同一场；必须是真正可进入的庆祝场景，不固定餐厅或七点。时间在现在两小时后至两天内，避开已定日程，结合身份、关系、住处、年龄与近期剧情；海外家人不突然到首尔。没有在身边的合适人时celebrations可以为空。'},{role:"user",content:`现在${new Date(now).toLocaleString("sv-SE")}\n${card?describeTrainee(card):""}\n公司：${companyOf(loadCareer().companyId)?.name||"还没进公司"}\n家人编号：${candidates.family.join("、")}\n朋友候选：${candidates.friends.join("、")}\n已定日程：${loadCareer().nodes.filter(n=>n.status==="pending").map(n=>`${n.title} ${new Date(n.dueAt).toLocaleString("sv-SE")}`).join("；")}\n可用地点：${allScenePlaces().filter(p=>!placeLocked(p)).map(p=>p.key).join("、")}\n人物：\n${descriptions}`}],{temperature:0.85,label:"生日安排"});
-        raw=JSON.parse(response.content?.match(/\{[\s\S]*\}/)?.[0]||"{}");
-      }catch{/* 本地安排兜底，祝福仍逐人走原KKT，不退回通用口吻。 */}
-    }
-    if(kvGet("idol_trainee_card_v1")!==snapshot||(typeof window!=="undefined"&&window.localStorage.getItem("idol_current_save_id")!==saveId))return;
-    const plan=normalizeBirthdayPlan(raw,year,now,candidates);kvSet(KEY,JSON.stringify({...load(),[year]:plan}));schedule(plan);done();
-  })().finally(()=>{planning=false;});
+        let raw:unknown={friends:candidates.friends.slice(0,6)};
+        let config:ReturnType<typeof loadApiConfigs>[number]|undefined;
+        try {
+          const slot=resolveBinding(loadBindingConfig(),undefined,"chat");
+          config=loadApiConfigs().find(c=>c.id===slot.apiConfigId)||loadApiConfigs()[0];
+        }catch{/* 配置读不出就按本地安排 */}
+        if(config&&candidates.friends.length+candidates.family.length) {
+          const descriptions=[...candidates.family,...candidates.friends].map(id=>{
+            try {
+              const char=loadCharacters().find(c=>c.id===id),session=loadChatSessions().find(s=>!s.isGroup&&s.contactId===id);
+              return `编号${id} ${char?.name}\n${composePersona(getProfile(id))}\n最近聊天：${session?loadChatMessages(session.id).filter(m=>m.role==="user"||m.role==="assistant").slice(-4).map(m=>m.content.slice(0,200)).join("；"):"暂无"}`;
+            }catch{return `编号${id}`;}
+          }).join("\n\n");
+          try {
+            const response=await simpleLLMCall(config,[{role:"system",content:'规划她的生日，只输出JSON：{"friends":["角色编号"],"celebrations":[{"hostIds":["1至2个发起人编号"],"participantIds":["参与者编号"],"title":"庆祝标题","at":"YYYY-MM-DD HH:mm","place":"具体地点","premise":"结合人设和当前剧情的庆祝安排"}]}。不生成任何人的祝福台词，不把私人聊天或未公开秘密写成其他人已经知道的事实，不替她决定参加或反应。家人独立祝福不占朋友名额；朋友有足够人时至少3位、通常5至6位，按实际关系与近期互动选，不能造人。庆祝最多两场、合计最多两位发起人，也可以两人共同张罗同一场；必须是真正可进入的庆祝场景，不固定餐厅或七点。时间在现在两小时后至两天内，避开已定日程，结合身份、关系、住处、年龄与近期剧情；海外家人不突然到首尔。没有在身边的合适人时celebrations可以为空。'},{role:"user",content:`现在${new Date(now).toLocaleString("sv-SE")}\n${card?describeTrainee(card):""}\n公司：${companyOf(loadCareer().companyId)?.name||"还没进公司"}\n家人编号：${candidates.family.join("、")}\n朋友候选：${candidates.friends.join("、")}\n已定日程：${loadCareer().nodes.filter(n=>n.status==="pending").map(n=>`${n.title} ${new Date(n.dueAt).toLocaleString("sv-SE")}`).join("；")}\n可用地点：${allScenePlaces().filter(p=>!placeLocked(p)).map(p=>p.key).join("、")}\n人物：\n${descriptions}`}],{temperature:0.85,label:"生日安排"});
+            raw=JSON.parse(response.content?.match(/\{[\s\S]*\}/)?.[0]||"{}");
+          }catch{/* 本地安排兜底，祝福仍逐人走原KKT，不退回通用口吻。 */}
+        }
+        if(kvGet("idol_trainee_card_v1")!==snapshot||(typeof window!=="undefined"&&window.localStorage.getItem("idol_current_save_id")!==saveId))return;
+        const plan=normalizeBirthdayPlan(raw,year,now,candidates);kvSet(KEY,JSON.stringify({...load(),[year]:plan}));
+        try{schedule(plan);}catch{/* 排不进去也算生日过完，不能把她卡在生日这天 */}
+        done();
+      }catch{
+        // 任何意外都不能把时钟永远卡在生日这天：宁可跳过也不无限拦截
+        try{done();}catch{/* done 都坏了就别拦 */}
+      }
+    })().finally(()=>{planning=false;});
+  }catch{
+    planning=false;
+    // 同步阶段的意外同样不能卡住时钟
+    try{done();}catch{/* done 都坏了就别拦 */}
+  }
 }

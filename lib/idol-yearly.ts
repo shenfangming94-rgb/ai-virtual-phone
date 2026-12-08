@@ -162,6 +162,19 @@ export function yearlyTick(notify: (m: string) => void): void {
   }
 }
 
+/** 新档检测：跟 birthday() 用同一个标志（有名册 = 剧情池接管生日） */
+function hasRoster(): boolean {
+  try { return Boolean(kvGet("idol_roster_v1")); } catch { return false; }
+}
+
+/** 剧情池的「我的生日」今年已经排过了吗；排过就不再挡时钟，它排出的日程节点自己会停 */
+function myBirthdayPlotFired(year: number): boolean {
+  try {
+    const plots = JSON.parse(kvGet("idol_plots_v1") || "{}") as Record<string, { extra?: Record<string, unknown> }>;
+    return plots["my_birthday"]?.extra?.lastYear === year;
+  } catch { return false; }
+}
+
 /** 跳时间遇到这些也停（提前一点） */
 export function yearlyStops(): { at: number; title: string }[] {
   const card = loadTraineeCard();
@@ -172,9 +185,12 @@ export function yearlyStops(): { at: number; title: string }[] {
   const done = loadDone();
   const out: { at: number; title: string }[] = [];
   for (const year of [y, y + 1]) {
-    if (card.birthday && !done.includes(`bday-${year}`)) {
+    if (card.birthday && /^\d{4}-\d{2}-\d{2}$/.test(card.birthday)) {
+      // 新档的生日由剧情池「我的生日」排日程（节点自己会挡跳时间），旧 done 名单新档永远不写，
+      // 一直留着这个停点会把她永远卡在生日当天——剧情池排过了就放行。
+      const handled = hasRoster() ? myBirthdayPlotFired(year) : done.includes(`bday-${year}`);
       const date = `${year}-${card.birthday.slice(5)}`;
-      if (now <= at(date, 23, 59)) out.push({ at: Math.max(now, at(date, 8)), title: "你的生日" });
+      if (!handled && now <= at(date, 23, 59)) out.push({ at: Math.max(now, at(date, 8)), title: "你的生日" });
     }
     if (career.stage === "pre") continue;
     for (const which of ["spring", "chuseok"] as const) {
